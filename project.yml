@@ -1,0 +1,63 @@
+name: Sudoku
+options:
+  bundleIdPrefix: com.maruti
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+targets:
+  Sudoku:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: SudokuApp
+      - path: README.md
+        buildPhase: none
+      - path: AGENTS.md
+        buildPhase: none
+      - path: project.yml
+        buildPhase: none
+      - path: .gitignore
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maruti.sudoku
+        INFOPLIST_FILE: SudokuApp/Info.plist
+        PRODUCT_NAME: Sudoku
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: SudokuApp/Sudoku.entitlements
+        ENABLE_HARDENED_RUNTIME: "YES"
+    info:
+      path: SudokuApp/Info.plist
+      properties:
+        CFBundleDisplayName: Sudoku
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: "Copyright © 2026 Maruti."
+  SudokuTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: SudokuTests
+    dependencies:
+      - target: Sudoku
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maruti.sudoku.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Sudoku:
+    build:
+      targets:
+        Sudoku: all
+        SudokuTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SudokuTests

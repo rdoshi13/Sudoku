@@ -1,0 +1,196 @@
+import Foundation
+import XCTest
+@testable import Sudoku
+
+@MainActor
+final class GameViewModelTests: XCTestCase {
+    func testAppStartsOnHomeAndIgnoresGameplayInputThere() {
+        let viewModel = makeViewModel()
+        let editable = firstEditablePosition(in: viewModel.puzzle)
+        viewModel.select(editable)
+
+        XCTAssertEqual(viewModel.screen, .home)
+
+        viewModel.enter(3)
+        XCTAssertEqual(viewModel.puzzle.current[editable.row][editable.column], 0)
+    }
+
+    func testNotesAndUndoRedoRestoreState() {
+        let viewModel = makeViewModel()
+        viewModel.continueGame()
+        let editable = firstEditablePosition(in: viewModel.puzzle)
+        viewModel.select(editable)
+
+        viewModel.settings.notesMode = true
+        viewModel.enter(3)
+        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [3])
+
+        viewModel.undo()
+        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [])
+
+        viewModel.redo()
+        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [3])
+    }
+
+    func testNonConflictingWrongEntryDoesNotCountMistake() {
+        let viewModel = makeViewModel()
+        viewModel.continueGame()
+        let position = SudokuPosition(row: 0, column: 0)
+        viewModel.select(position)
+
+        viewModel.enter(2)
+
+        XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 2)
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 0)
+        XCTAssertFalse(viewModel.conflictPositions.contains(position))
+    }
+
+    func testConflictingEntryCountsMistakeAndUndoRestoresCount() {
+        let viewModel = makeViewModel()
+        viewModel.continueGame()
+        let position = SudokuPosition(row: 0, column: 0)
+        viewModel.select(position)
+
+        viewModel.enter(3)
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
+        XCTAssertTrue(viewModel.conflictPositions.contains(position))
+
+        viewModel.undo()
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 0)
+
+        viewModel.redo()
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
+    }
+
+    func testHintProgressesFromFocusToCandidatesToReveal() {
+        let viewModel = makeViewModel()
+        viewModel.continueGame()
+        let position = SudokuPosition(row: 0, column: 0)
+        viewModel.select(position)
+
+        viewModel.hint()
+        XCTAssertEqual(viewModel.hintedPosition, position)
+        XCTAssertEqual(viewModel.hintButtonTitle, "Candidates")
+        XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 0)
+
+        viewModel.hint()
+        XCTAssertEqual(viewModel.hintedCandidates, [2, 5])
+        XCTAssertEqual(viewModel.hintButtonTitle, "Reveal")
+        XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 0)
+
+        viewModel.hint()
+        XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 5)
+        XCTAssertNil(viewModel.hintedPosition)
+        XCTAssertEqual(viewModel.hintButtonTitle, "Hint")
+    }
+
+    func testManualEntryResetsHintState() {
+        let viewModel = makeViewModel()
+        viewModel.continueGame()
+        let hinted = SudokuPosition(row: 0, column: 0)
+        let other = SudokuPosition(row: 0, column: 2)
+        viewModel.select(hinted)
+        viewModel.hint()
+
+        viewModel.select(other)
+        viewModel.enter(4)
+
+        XCTAssertNil(viewModel.hintedPosition)
+    }
+
+    func testSavedGameRoundTrips() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("CurrentGame.json")
+        let store = SavedGameStore(fileURL: url)
+        let puzzle = samplePuzzle()
+
+        store.save(puzzle)
+        XCTAssertEqual(store.load(), puzzle)
+    }
+
+    func testCorruptedSavedGameIsCleared() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = directory.appendingPathComponent("CurrentGame.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+
+        let store = SavedGameStore(fileURL: url)
+
+        XCTAssertNil(store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testCorruptedSettingsFallBackToDefaultsAndClearStoredData() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set(Data("not json".utf8), forKey: "Sudoku.GameSettings")
+
+        let store = SettingsStore(defaults: defaults)
+
+        XCTAssertEqual(store.load(), GameSettings())
+        XCTAssertNil(defaults.data(forKey: "Sudoku.GameSettings"))
+    }
+
+    func testCompletedSavedGameDoesNotReopenOnLaunch() {
+        let settingsDefaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settingsStore = SettingsStore(defaults: settingsDefaults)
+        let savedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("CurrentGame.json")
+        let savedStore = SavedGameStore(fileURL: savedURL)
+        var completePuzzle = samplePuzzle()
+        completePuzzle.current = completePuzzle.solution
+        savedStore.save(completePuzzle)
+
+        let viewModel = GameViewModel(settingsStore: settingsStore, savedGameStore: savedStore)
+
+        XCTAssertFalse(viewModel.isComplete)
+        XCTAssertNotEqual(viewModel.puzzle.id, completePuzzle.id)
+    }
+
+    private func makeViewModel() -> GameViewModel {
+        let settingsDefaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settingsStore = SettingsStore(defaults: settingsDefaults)
+        let savedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("CurrentGame.json")
+        let savedStore = SavedGameStore(fileURL: savedURL)
+        savedStore.save(samplePuzzle())
+        return GameViewModel(settingsStore: settingsStore, savedGameStore: savedStore)
+    }
+
+    private func samplePuzzle() -> SudokuPuzzle {
+        let solution = [
+            [5, 3, 4, 6, 7, 8, 9, 1, 2],
+            [6, 7, 2, 1, 9, 5, 3, 4, 8],
+            [1, 9, 8, 3, 4, 2, 5, 6, 7],
+            [8, 5, 9, 7, 6, 1, 4, 2, 3],
+            [4, 2, 6, 8, 5, 3, 7, 9, 1],
+            [7, 1, 3, 9, 2, 4, 8, 5, 6],
+            [9, 6, 1, 5, 3, 7, 2, 8, 4],
+            [2, 8, 7, 4, 1, 9, 6, 3, 5],
+            [3, 4, 5, 2, 8, 6, 1, 7, 9]
+        ]
+        var givens = solution
+        givens[0][0] = 0
+        givens[0][2] = 0
+        givens[0][8] = 0
+        givens[1][1] = 0
+        givens[1][2] = 0
+        givens[7][0] = 0
+        return SudokuPuzzle(difficulty: .easy, givens: givens, solution: solution)
+    }
+
+    private func firstEditablePosition(in puzzle: SudokuPuzzle) -> SudokuPosition {
+        for row in 0..<9 {
+            for column in 0..<9 {
+                let position = SudokuPosition(row: row, column: column)
+                if !puzzle.isGiven(position) {
+                    return position
+                }
+            }
+        }
+        XCTFail("Expected editable position")
+        return SudokuPosition(row: 0, column: 0)
+    }
+}

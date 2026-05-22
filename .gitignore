@@ -1,0 +1,45 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Build products
+DerivedData/
+build/
+Build/
+.build/
+*.app
+*.ipa
+*.pkg
+*.dmg
+*.xcarchive
+*.xctestrun
+
+# Debug symbols and crash reports
+*.dSYM
+*.dSYM.zip
+*.crash
+
+# Swift Package Manager
+Packages/
+Package.resolved
+.swiftpm/
+
+# XcodeGen backups
+*.moved-aside
+
+# Local environment
+.env
+.env.*
+
+# Logs
+*.log
+
+# Agent-specific files
+AGENTS.md
