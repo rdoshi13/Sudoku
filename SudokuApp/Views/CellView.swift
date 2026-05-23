@@ -22,6 +22,13 @@ struct CellView: View {
                         .padding(gridInset)
                 }
 
+                if isSameNumber {
+                    Rectangle()
+                        .stroke(viewModel.settings.theme.sameNumberBorder, lineWidth: 2)
+                        .padding(gridInset)
+                        .padding(2)
+                }
+
                 if value == 0 {
                     NotesView(notes: displayNotes, isHint: viewModel.hintedPosition == position && !viewModel.hintedCandidates.isEmpty)
                         .padding(geometry.size.width * 0.12)

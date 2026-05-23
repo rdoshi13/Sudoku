@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		133F5F4BB1913AB45447A1B7 /* SudokuValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D491900142730BF8576BC714 /* SudokuValidator.swift */; };
+		1C1C3A55A34B40D93FDD8DE6 /* CompletedGameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEAECC04D23A30F95674E195 /* CompletedGameStore.swift */; };
 		27B96F62CA1CC531141F83D5 /* BoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D9701380CD71D91A313A898 /* BoardView.swift */; };
 		3275979EC426D6D455D0FE19 /* NumberPadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88C638CC1BE04EDAAFD53C87 /* NumberPadView.swift */; };
 		3883A3DD81798D4E157743E6 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9CA590A8A4495ED373069D5 /* SettingsStore.swift */; };
@@ -56,6 +57,7 @@
 		89C7EADCED9EFA430F577D76 /* SudokuTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SudokuTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9D9701380CD71D91A313A898 /* BoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardView.swift; sourceTree = "<group>"; };
 		A9CA590A8A4495ED373069D5 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		AEAECC04D23A30F95674E195 /* CompletedGameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletedGameStore.swift; sourceTree = "<group>"; };
 		B78BCAD761AFB4A1F28E0BB3 /* Sudoku.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sudoku.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BD6453E2DD053DDB4CF2D862 /* SudokuSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudokuSolver.swift; sourceTree = "<group>"; };
 		CDB236422578EDE3F663B363 /* SavedGameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedGameStore.swift; sourceTree = "<group>"; };
@@ -70,6 +72,7 @@
 		117C551F49185865E62A05DD /* Persistence */ = {
 			isa = PBXGroup;
 			children = (
+				AEAECC04D23A30F95674E195 /* CompletedGameStore.swift */,
 				CDB236422578EDE3F663B363 /* SavedGameStore.swift */,
 				A9CA590A8A4495ED373069D5 /* SettingsStore.swift */,
 			);
@@ -268,6 +271,7 @@
 			files = (
 				27B96F62CA1CC531141F83D5 /* BoardView.swift in Sources */,
 				9E5ED5C106117DC5938222D6 /* CellView.swift in Sources */,
+				1C1C3A55A34B40D93FDD8DE6 /* CompletedGameStore.swift in Sources */,
 				D891AC04BD9BC7569F3357B6 /* DifficultyRater.swift in Sources */,
 				C34E1877E447C8EF120292D2 /* GameView.swift in Sources */,
 				77C1A324584AAACD31BAC5E3 /* GameViewModel.swift in Sources */,

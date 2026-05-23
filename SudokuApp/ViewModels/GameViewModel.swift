@@ -11,7 +11,6 @@ final class GameViewModel: ObservableObject {
 
     enum HintStage: Equatable {
         case idle
-        case focused(SudokuPosition)
         case candidates(SudokuPosition, [Int])
     }
 
@@ -24,22 +23,28 @@ final class GameViewModel: ObservableObject {
     @Published var screen: Screen = .home
     @Published var selectedPosition = SudokuPosition(row: 0, column: 0)
     @Published private(set) var isComplete = false
+    @Published private(set) var isReviewingCompletedGame = false
     @Published private(set) var hintStage: HintStage = .idle
+    @Published private(set) var completedGames: [CompletedGame]
 
     private let settingsStore: SettingsStore
     private let savedGameStore: SavedGameStore
+    private let completedGameStore: CompletedGameStore
     private var undoStack: [SudokuMove] = []
     private var redoStack: [SudokuMove] = []
     private var timerCancellable: AnyCancellable?
 
     init(
         settingsStore: SettingsStore = SettingsStore(),
-        savedGameStore: SavedGameStore = SavedGameStore()
+        savedGameStore: SavedGameStore = SavedGameStore(),
+        completedGameStore: CompletedGameStore = CompletedGameStore()
     ) {
         self.settingsStore = settingsStore
         self.savedGameStore = savedGameStore
+        self.completedGameStore = completedGameStore
         let loadedSettings = settingsStore.load()
         self.settings = loadedSettings
+        self.completedGames = completedGameStore.load()
         if let savedPuzzle = savedGameStore.load(),
            !SudokuValidator.isComplete(current: savedPuzzle.current, solution: savedPuzzle.solution) {
             self.puzzle = savedPuzzle
@@ -52,23 +57,29 @@ final class GameViewModel: ObservableObject {
     }
 
     var conflictPositions: Set<SudokuPosition> {
-        settings.liveChecking ? SudokuValidator.conflictPositions(in: puzzle.current) : []
+        settings.liveChecking ? SudokuValidator.wrongPositions(current: puzzle.current, solution: puzzle.solution) : []
     }
 
     var selectedValue: Int {
         puzzle.current[selectedPosition.row][selectedPosition.column]
     }
 
+    func count(of value: Int) -> Int {
+        puzzle.current.flatMap { $0 }.filter { $0 == value }.count
+    }
+
+    func canUseNumber(_ value: Int) -> Bool {
+        count(of: value) < 9
+    }
+
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
-    var canContinueSavedGame: Bool { puzzle.elapsedSeconds > 0 && !isComplete }
+    var canContinueSavedGame: Bool { puzzle.elapsedSeconds > 0 && !isComplete && !isReviewingCompletedGame }
 
     var hintButtonTitle: String {
         switch hintStage {
         case .idle:
             "Hint"
-        case .focused:
-            "Candidates"
         case .candidates:
             "Reveal"
         }
@@ -78,8 +89,6 @@ final class GameViewModel: ObservableObject {
         switch hintStage {
         case .idle:
             "scope"
-        case .focused:
-            "square.grid.3x3"
         case .candidates:
             "eye"
         }
@@ -89,7 +98,7 @@ final class GameViewModel: ObservableObject {
         switch hintStage {
         case .idle:
             nil
-        case .focused(let position), .candidates(let position, _):
+        case .candidates(let position, _):
             position
         }
     }
@@ -105,8 +114,6 @@ final class GameViewModel: ObservableObject {
         switch hintStage {
         case .idle:
             nil
-        case .focused:
-            "Try this cell next."
         case .candidates(_, let candidates):
             "Possible values: \(candidates.map(String.init).joined(separator: ", "))"
         }
@@ -120,6 +127,7 @@ final class GameViewModel: ObservableObject {
         undoStack.removeAll()
         redoStack.removeAll()
         isComplete = false
+        isReviewingCompletedGame = false
         hintStage = .idle
         screen = .game
         savedGameStore.save(puzzle)
@@ -127,10 +135,25 @@ final class GameViewModel: ObservableObject {
 
     func showHome() {
         screen = .home
+        if isReviewingCompletedGame {
+            restoreActiveGameForHome()
+        }
         persistPuzzle()
     }
 
     func continueGame() {
+        isReviewingCompletedGame = false
+        screen = .game
+    }
+
+    func openCompletedGame(_ game: CompletedGame) {
+        puzzle = game.puzzle
+        selectedPosition = firstEditablePosition(in: puzzle)
+        undoStack.removeAll()
+        redoStack.removeAll()
+        isComplete = true
+        isReviewingCompletedGame = true
+        hintStage = .idle
         screen = .game
     }
 
@@ -149,7 +172,8 @@ final class GameViewModel: ObservableObject {
     }
 
     func enter(_ value: Int) {
-        guard screen == .game, (1...9).contains(value), !puzzle.isPaused else { return }
+        guard screen == .game, !isReviewingCompletedGame, (1...9).contains(value), !puzzle.isPaused else { return }
+        guard canUseNumber(value) else { return }
         if settings.notesMode {
             toggleNote(value)
         } else {
@@ -158,7 +182,7 @@ final class GameViewModel: ObservableObject {
     }
 
     func clearSelectedCell() {
-        guard screen == .game, !puzzle.isGiven(selectedPosition), !puzzle.isPaused else { return }
+        guard screen == .game, !isReviewingCompletedGame, !puzzle.isGiven(selectedPosition), !puzzle.isPaused else { return }
         applyMove(to: selectedPosition, value: 0, notes: [])
     }
 
@@ -167,38 +191,38 @@ final class GameViewModel: ObservableObject {
     }
 
     func togglePause() {
-        guard screen == .game else { return }
+        guard screen == .game, !isReviewingCompletedGame else { return }
         puzzle.isPaused.toggle()
         persistPuzzle()
     }
 
     func undo() {
-        guard screen == .game else { return }
+        guard screen == .game, !isReviewingCompletedGame else { return }
         guard let move = undoStack.popLast() else { return }
         applyStoredMove(move, reversing: true)
         redoStack.append(move)
     }
 
     func redo() {
-        guard screen == .game else { return }
+        guard screen == .game, !isReviewingCompletedGame else { return }
         guard let move = redoStack.popLast() else { return }
         applyStoredMove(move, reversing: false)
         undoStack.append(move)
     }
 
     func hint() {
-        guard screen == .game, !puzzle.isPaused else { return }
+        guard screen == .game, !isReviewingCompletedGame, !puzzle.isPaused else { return }
 
         switch hintStage {
         case .idle:
             let position = selectedHintPosition()
             selectedPosition = position
-            hintStage = .focused(position)
-        case .focused(let position):
-            selectedPosition = position
+            puzzle.hintCount += 1
             hintStage = .candidates(position, candidates(for: position))
+            persistPuzzle()
         case .candidates(let position, _):
             selectedPosition = position
+            puzzle.revealCount += 1
             setValue(puzzle.solution[position.row][position.column], resetsHint: false)
             hintStage = .idle
         }
@@ -288,7 +312,7 @@ final class GameViewModel: ObservableObject {
         puzzle.current[position.row][position.column] = value
         puzzle.notes[position.row][position.column] = notes
 
-        if settings.liveChecking, value != 0, SudokuValidator.hasConflict(at: position, in: puzzle.current) {
+        if settings.liveChecking, value != 0, value != puzzle.solution[position.row][position.column] {
             puzzle.mistakeCount += 1
         }
 
@@ -313,15 +337,6 @@ final class GameViewModel: ObservableObject {
         let notes = reversing ? move.beforeNotes : move.afterNotes
         puzzle.current[move.position.row][move.position.column] = value
         puzzle.notes[move.position.row][move.position.column] = notes
-        if reversing {
-            puzzle.mistakeCount = move.previousMistakeCount
-        } else if settings.liveChecking,
-                  move.afterValue != 0,
-                  SudokuValidator.hasConflict(at: move.position, in: puzzle.current) {
-            puzzle.mistakeCount = move.previousMistakeCount + 1
-        } else {
-            puzzle.mistakeCount = move.previousMistakeCount
-        }
         hintStage = .idle
         finishMutation()
     }
@@ -339,9 +354,13 @@ final class GameViewModel: ObservableObject {
     }
 
     private func finishMutation() {
+        let wasComplete = isComplete
         isComplete = SudokuValidator.isComplete(current: puzzle.current, solution: puzzle.solution)
         if isComplete {
             puzzle.isPaused = true
+            if !wasComplete && !isReviewingCompletedGame {
+                completedGames = completedGameStore.saveCompleted(puzzle)
+            }
         }
         persistPuzzle()
     }
@@ -376,6 +395,24 @@ final class GameViewModel: ObservableObject {
         return SudokuPosition(row: 0, column: 0)
     }
 
+    private func restoreActiveGameForHome() {
+        if let savedPuzzle = savedGameStore.load(),
+           !SudokuValidator.isComplete(current: savedPuzzle.current, solution: savedPuzzle.solution) {
+            puzzle = savedPuzzle
+            selectedPosition = firstEditablePosition(in: savedPuzzle)
+            isComplete = false
+        } else {
+            savedGameStore.clear()
+            puzzle = SudokuGenerator.generate(difficulty: settings.selectedDifficulty)
+            selectedPosition = firstEditablePosition(in: puzzle)
+            isComplete = false
+        }
+        undoStack.removeAll()
+        redoStack.removeAll()
+        hintStage = .idle
+        isReviewingCompletedGame = false
+    }
+
     private func startTimer() {
         timerCancellable = Timer.publish(every: 1, on: .main, in: .common)
             .autoconnect()
@@ -387,6 +424,7 @@ final class GameViewModel: ObservableObject {
     }
 
     private func persistPuzzle() {
+        guard !isReviewingCompletedGame else { return }
         savedGameStore.save(puzzle)
     }
 }

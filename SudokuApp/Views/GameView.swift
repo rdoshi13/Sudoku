@@ -20,7 +20,7 @@ struct GameView: View {
                 PauseOverlayView()
             }
 
-            if viewModel.screen == .game, viewModel.isComplete {
+            if viewModel.screen == .game, viewModel.isComplete && !viewModel.isReviewingCompletedGame {
                 CompletionOverlayView()
             }
         }
@@ -50,6 +50,7 @@ private struct AppBackground: View {
 
 private struct HomeView: View {
     @EnvironmentObject private var viewModel: GameViewModel
+    @State private var showingCompletedGames = false
 
     var body: some View {
         VStack(spacing: 34) {
@@ -95,55 +96,164 @@ private struct HomeView: View {
                 }
                 .buttonStyle(.bordered)
             }
+
+            if !viewModel.completedGames.isEmpty {
+                Button {
+                    showingCompletedGames = true
+                } label: {
+                    Label("Finished Games", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .padding(42)
+        .sheet(isPresented: $showingCompletedGames) {
+            CompletedGamesView(isPresented: $showingCompletedGames)
+                .environmentObject(viewModel)
+        }
+    }
+}
+
+private struct CompletedGamesView: View {
+    @EnvironmentObject private var viewModel: GameViewModel
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Finished Games")
+                        .font(.title2.weight(.semibold))
+                    Text("Last 5 completed boards")
+                        .foregroundStyle(viewModel.settings.theme.secondaryText)
+                }
+
+                Spacer()
+
+                Button {
+                    isPresented = false
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+            }
+
+            VStack(spacing: 10) {
+                ForEach(viewModel.completedGames) { game in
+                    Button {
+                        viewModel.openCompletedGame(game)
+                        isPresented = false
+                    } label: {
+                        CompletedGameRow(game: game)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 560)
+        .background(AppBackground())
+    }
+}
+
+private struct CompletedGameRow: View {
+    @EnvironmentObject private var viewModel: GameViewModel
+    let game: CompletedGame
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.title2)
+                .foregroundStyle(.green)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(game.puzzle.difficulty.title)
+                        .font(.headline)
+                    Spacer()
+                    Text(game.completedAt, style: .date)
+                        .font(.caption)
+                        .foregroundStyle(viewModel.settings.theme.secondaryText)
+                }
+
+                HStack(spacing: 14) {
+                    Label(GameViewModel.formattedTime(game.puzzle.elapsedSeconds), systemImage: "timer")
+                    Label("\(game.puzzle.mistakeCount)", systemImage: "exclamationmark.triangle")
+                    Label("\(game.puzzle.hintCount)", systemImage: "scope")
+                    Label("\(game.puzzle.revealCount)", systemImage: "eye")
+                }
+                .font(.caption)
+                .foregroundStyle(viewModel.settings.theme.secondaryText)
+            }
+
+            Image(systemName: "chevron.right")
+                .foregroundStyle(viewModel.settings.theme.secondaryText)
+        }
+        .padding(14)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
 private struct GamePlayView: View {
-    var body: some View {
-        HStack(spacing: 28) {
-            VStack(alignment: .leading, spacing: 18) {
-                HeaderView()
-                BoardView()
-                FooterControlsView()
-            }
-            .frame(maxWidth: 620)
-
-            SidePanelView()
-                .frame(width: 220)
-        }
-        .padding(32)
-    }
-}
-
-private struct HeaderView: View {
     @EnvironmentObject private var viewModel: GameViewModel
 
     var body: some View {
-        HStack(alignment: .lastTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Sudoku")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                Text(viewModel.puzzle.difficulty.title)
-                    .font(.callout)
-                    .foregroundStyle(viewModel.settings.theme.secondaryText)
-            }
+        GeometryReader { proxy in
+            let playWidth = playColumnWidth(for: proxy.size)
 
-            Spacer()
+            HStack(alignment: .top, spacing: 28) {
+                VStack(alignment: .leading, spacing: 18) {
+                    BoardControlsView()
+                    BoardView()
+                        .frame(width: playWidth, height: playWidth)
+                    NumberPadView(layout: .strip)
+                        .frame(width: playWidth)
+                        .disabled(viewModel.isReviewingCompletedGame)
+                }
+                .frame(width: playWidth)
 
-            if viewModel.settings.showTimer {
-                Text(GameViewModel.formattedTime(viewModel.puzzle.elapsedSeconds))
-                    .font(.system(.title3, design: .monospaced, weight: .medium))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                SidePanelView()
+                    .frame(width: 220)
             }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
+    }
+
+    private func playColumnWidth(for size: CGSize) -> CGFloat {
+        let sidePanelWidth: CGFloat = 220
+        let panelSpacing: CGFloat = 28
+        let horizontalPadding: CGFloat = 64
+        let verticalPadding: CGFloat = 64
+        let controlsAndNumberPadHeight: CGFloat = 150
+        let maximumBoardSize: CGFloat = 760
+        let minimumBoardSize: CGFloat = 420
+
+        let widthAvailable = size.width - sidePanelWidth - panelSpacing - horizontalPadding
+        let heightAvailable = size.height - verticalPadding - controlsAndNumberPadHeight
+        let available = min(widthAvailable, heightAvailable)
+
+        return min(maximumBoardSize, max(minimumBoardSize, available))
     }
 }
 
-private struct FooterControlsView: View {
+private struct GameMetaView: View {
+    @EnvironmentObject private var viewModel: GameViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatLine(label: "Difficulty", value: viewModel.puzzle.difficulty.title)
+
+            if viewModel.settings.showTimer {
+                StatLine(label: "Time", value: GameViewModel.formattedTime(viewModel.puzzle.elapsedSeconds))
+            }
+        }
+        .padding(14)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct BoardControlsView: View {
     @EnvironmentObject private var viewModel: GameViewModel
 
     var body: some View {
@@ -169,6 +279,7 @@ private struct FooterControlsView: View {
             } label: {
                 Label(viewModel.puzzle.isPaused ? "Resume" : "Pause", systemImage: viewModel.puzzle.isPaused ? "play.fill" : "pause.fill")
             }
+            .disabled(viewModel.isReviewingCompletedGame)
             .keyboardShortcut("p", modifiers: .command)
 
             Spacer()
@@ -178,6 +289,7 @@ private struct FooterControlsView: View {
             } label: {
                 Label(viewModel.hintButtonTitle, systemImage: viewModel.hintButtonIcon)
             }
+            .disabled(viewModel.isReviewingCompletedGame)
             .keyboardShortcut("h", modifiers: .command)
         }
         .buttonStyle(.bordered)
@@ -189,7 +301,7 @@ private struct SidePanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            NumberPadView()
+            GameMetaView()
 
             Toggle(isOn: Binding(
                 get: { viewModel.settings.notesMode },
@@ -198,10 +310,13 @@ private struct SidePanelView: View {
                 Label("Notes", systemImage: "pencil.and.list.clipboard")
             }
             .toggleStyle(.switch)
+            .disabled(viewModel.isReviewingCompletedGame)
             .keyboardShortcut("n", modifiers: [])
 
             VStack(alignment: .leading, spacing: 8) {
                 StatLine(label: "Mistakes", value: "\(viewModel.puzzle.mistakeCount)")
+                StatLine(label: "Hints", value: "\(viewModel.puzzle.hintCount)")
+                StatLine(label: "Reveals", value: "\(viewModel.puzzle.revealCount)")
                 StatLine(label: "Filled", value: "\(filledCount)/81")
             }
             .padding(14)
@@ -219,13 +334,11 @@ private struct SidePanelView: View {
             Button {
                 viewModel.showHome()
             } label: {
-                Label("New Game", systemImage: "plus")
+                Label(viewModel.isReviewingCompletedGame ? "Home" : "New Game", systemImage: viewModel.isReviewingCompletedGame ? "house" : "plus")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut("n", modifiers: .command)
-
-            Spacer()
         }
     }
 

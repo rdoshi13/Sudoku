@@ -6,6 +6,18 @@ Sudoku is designed to feel calm, fast, and at home on the Mac: a polished board,
 
 ![App Icon](SudokuApp/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-256x256@2x.png)
 
+## How to open the app
+
+- Download the app from releases.
+- Unzip and double click on Sudoku app.
+- Mac will probably mark it as malware as I don't have a paid certificate. Click Done.
+- Go to Settings > Privacy and Security > Scroll down and find the app > Click Open anyways
+- It will again prompt to delete. Click Open and enter password/fingerprint.
+- Enjoy! 
+
+
+
+
 ## Features
 
 - Native macOS SwiftUI app

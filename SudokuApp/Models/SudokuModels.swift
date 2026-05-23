@@ -104,11 +104,21 @@ enum SudokuTheme: String, Codable, CaseIterable, Identifiable {
 
     var sameNumber: Color {
         switch self {
-        case .graphite: Color.accentColor.opacity(0.20)
-        case .paper: Color(red: 0.78, green: 0.55, blue: 0.18).opacity(0.24)
-        case .midnight: Color(red: 0.44, green: 0.72, blue: 1.0).opacity(0.25)
-        case .sage: Color(red: 0.29, green: 0.50, blue: 0.35).opacity(0.23)
-        case .rosewood: Color(red: 0.70, green: 0.20, blue: 0.32).opacity(0.20)
+        case .graphite: Color.accentColor.opacity(0.28)
+        case .paper: Color(red: 0.78, green: 0.55, blue: 0.18).opacity(0.34)
+        case .midnight: Color(red: 0.44, green: 0.72, blue: 1.0).opacity(0.34)
+        case .sage: Color(red: 0.29, green: 0.50, blue: 0.35).opacity(0.32)
+        case .rosewood: Color(red: 0.70, green: 0.20, blue: 0.32).opacity(0.30)
+        }
+    }
+
+    var sameNumberBorder: Color {
+        switch self {
+        case .graphite: Color.accentColor.opacity(0.46)
+        case .paper: Color(red: 0.70, green: 0.42, blue: 0.08).opacity(0.58)
+        case .midnight: Color(red: 0.58, green: 0.82, blue: 1.0).opacity(0.62)
+        case .sage: Color(red: 0.20, green: 0.42, blue: 0.28).opacity(0.54)
+        case .rosewood: Color(red: 0.66, green: 0.14, blue: 0.28).opacity(0.52)
         }
     }
 
@@ -185,6 +195,8 @@ struct SudokuPuzzle: Codable, Equatable, Identifiable {
     var createdAt: Date
     var elapsedSeconds: Int
     var mistakeCount: Int
+    var hintCount: Int
+    var revealCount: Int
     var isPaused: Bool
 
     init(
@@ -197,6 +209,8 @@ struct SudokuPuzzle: Codable, Equatable, Identifiable {
         createdAt: Date = Date(),
         elapsedSeconds: Int = 0,
         mistakeCount: Int = 0,
+        hintCount: Int = 0,
+        revealCount: Int = 0,
         isPaused: Bool = false
     ) {
         self.id = id
@@ -208,7 +222,40 @@ struct SudokuPuzzle: Codable, Equatable, Identifiable {
         self.createdAt = createdAt
         self.elapsedSeconds = elapsedSeconds
         self.mistakeCount = mistakeCount
+        self.hintCount = hintCount
+        self.revealCount = revealCount
         self.isPaused = isPaused
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case difficulty
+        case givens
+        case solution
+        case current
+        case notes
+        case createdAt
+        case elapsedSeconds
+        case mistakeCount
+        case hintCount
+        case revealCount
+        case isPaused
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        difficulty = try container.decode(SudokuDifficulty.self, forKey: .difficulty)
+        givens = try container.decode([[Int]].self, forKey: .givens)
+        solution = try container.decode([[Int]].self, forKey: .solution)
+        current = try container.decode([[Int]].self, forKey: .current)
+        notes = try container.decode([[[Int]]].self, forKey: .notes)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        elapsedSeconds = try container.decode(Int.self, forKey: .elapsedSeconds)
+        mistakeCount = try container.decode(Int.self, forKey: .mistakeCount)
+        hintCount = try container.decodeIfPresent(Int.self, forKey: .hintCount) ?? 0
+        revealCount = try container.decodeIfPresent(Int.self, forKey: .revealCount) ?? 0
+        isPaused = try container.decode(Bool.self, forKey: .isPaused)
     }
 
     func isGiven(_ position: SudokuPosition) -> Bool {
@@ -223,4 +270,11 @@ struct SudokuMove: Codable, Equatable {
     var beforeNotes: [Int]
     var afterNotes: [Int]
     var previousMistakeCount: Int
+}
+
+struct CompletedGame: Codable, Equatable, Identifiable {
+    var puzzle: SudokuPuzzle
+    var completedAt: Date
+
+    var id: UUID { puzzle.id }
 }

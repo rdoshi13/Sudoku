@@ -22,17 +22,17 @@ final class GameViewModelTests: XCTestCase {
         viewModel.select(editable)
 
         viewModel.settings.notesMode = true
-        viewModel.enter(3)
-        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [3])
+        viewModel.enter(5)
+        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [5])
 
         viewModel.undo()
         XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [])
 
         viewModel.redo()
-        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [3])
+        XCTAssertEqual(viewModel.puzzle.notes[editable.row][editable.column], [5])
     }
 
-    func testNonConflictingWrongEntryDoesNotCountMistake() {
+    func testNonConflictingWrongEntryCountsMistakeAndShowsError() {
         let viewModel = makeViewModel()
         viewModel.continueGame()
         let position = SudokuPosition(row: 0, column: 0)
@@ -41,28 +41,64 @@ final class GameViewModelTests: XCTestCase {
         viewModel.enter(2)
 
         XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 2)
-        XCTAssertEqual(viewModel.puzzle.mistakeCount, 0)
-        XCTAssertFalse(viewModel.conflictPositions.contains(position))
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
+        XCTAssertTrue(viewModel.conflictPositions.contains(position))
     }
 
-    func testConflictingEntryCountsMistakeAndUndoRestoresCount() {
+    func testConflictingEntryCountsMistakeAndUndoDoesNotReduceCount() {
         let viewModel = makeViewModel()
         viewModel.continueGame()
         let position = SudokuPosition(row: 0, column: 0)
         viewModel.select(position)
 
-        viewModel.enter(3)
+        viewModel.enter(4)
         XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
         XCTAssertTrue(viewModel.conflictPositions.contains(position))
 
         viewModel.undo()
-        XCTAssertEqual(viewModel.puzzle.mistakeCount, 0)
+        XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
 
         viewModel.redo()
         XCTAssertEqual(viewModel.puzzle.mistakeCount, 1)
     }
 
-    func testHintProgressesFromFocusToCandidatesToReveal() {
+    func testCannotEnterNumberAlreadyUsedNineTimes() {
+        var puzzle = samplePuzzle()
+        let editable = SudokuPosition(row: 0, column: 0)
+        puzzle.current = puzzle.solution
+        puzzle.current[editable.row][editable.column] = 0
+
+        let viewModel = makeViewModel(puzzle: puzzle)
+        viewModel.continueGame()
+        viewModel.select(editable)
+
+        XCTAssertEqual(viewModel.count(of: 1), 9)
+        XCTAssertFalse(viewModel.canUseNumber(1))
+
+        viewModel.enter(1)
+
+        XCTAssertEqual(viewModel.puzzle.current[editable.row][editable.column], 0)
+    }
+
+    func testCanEnterNumberUsedFewerThanNineTimes() {
+        var puzzle = samplePuzzle()
+        let editable = SudokuPosition(row: 0, column: 0)
+        puzzle.current = puzzle.solution
+        puzzle.current[editable.row][editable.column] = 0
+
+        let viewModel = makeViewModel(puzzle: puzzle)
+        viewModel.continueGame()
+        viewModel.select(editable)
+
+        XCTAssertEqual(viewModel.count(of: 5), 8)
+        XCTAssertTrue(viewModel.canUseNumber(5))
+
+        viewModel.enter(5)
+
+        XCTAssertEqual(viewModel.puzzle.current[editable.row][editable.column], 5)
+    }
+
+    func testHintProgressesFromCandidatesToReveal() {
         let viewModel = makeViewModel()
         viewModel.continueGame()
         let position = SudokuPosition(row: 0, column: 0)
@@ -70,18 +106,18 @@ final class GameViewModelTests: XCTestCase {
 
         viewModel.hint()
         XCTAssertEqual(viewModel.hintedPosition, position)
-        XCTAssertEqual(viewModel.hintButtonTitle, "Candidates")
-        XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 0)
-
-        viewModel.hint()
         XCTAssertEqual(viewModel.hintedCandidates, [2, 5])
         XCTAssertEqual(viewModel.hintButtonTitle, "Reveal")
         XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 0)
+        XCTAssertEqual(viewModel.puzzle.hintCount, 1)
+        XCTAssertEqual(viewModel.puzzle.revealCount, 0)
 
         viewModel.hint()
         XCTAssertEqual(viewModel.puzzle.current[position.row][position.column], 5)
         XCTAssertNil(viewModel.hintedPosition)
         XCTAssertEqual(viewModel.hintButtonTitle, "Hint")
+        XCTAssertEqual(viewModel.puzzle.hintCount, 1)
+        XCTAssertEqual(viewModel.puzzle.revealCount, 1)
     }
 
     func testManualEntryResetsHintState() {
@@ -103,10 +139,62 @@ final class GameViewModelTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString)
             .appendingPathComponent("CurrentGame.json")
         let store = SavedGameStore(fileURL: url)
-        let puzzle = samplePuzzle()
+        var puzzle = samplePuzzle()
+        puzzle.hintCount = 2
+        puzzle.revealCount = 1
 
         store.save(puzzle)
         XCTAssertEqual(store.load(), puzzle)
+    }
+
+    func testCompletedGameStoreKeepsFiveNewestGames() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("CompletedGames.json")
+        let store = CompletedGameStore(fileURL: url)
+
+        for offset in 0..<6 {
+            var puzzle = samplePuzzle()
+            puzzle.id = UUID()
+            puzzle.current = puzzle.solution
+            _ = store.saveCompleted(puzzle, completedAt: Date(timeIntervalSince1970: TimeInterval(offset)))
+        }
+
+        let games = store.load()
+        XCTAssertEqual(games.count, 5)
+        XCTAssertEqual(games.map(\.completedAt), games.map(\.completedAt).sorted(by: >))
+    }
+
+    func testCompletedGameIsRecordedAndCanBeOpenedForReview() {
+        let settingsDefaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settingsStore = SettingsStore(defaults: settingsDefaults)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let savedStore = SavedGameStore(fileURL: directory.appendingPathComponent("CurrentGame.json"))
+        let completedStore = CompletedGameStore(fileURL: directory.appendingPathComponent("CompletedGames.json"))
+        var puzzle = samplePuzzle()
+        puzzle.elapsedSeconds = 125
+        savedStore.save(puzzle)
+        let viewModel = GameViewModel(
+            settingsStore: settingsStore,
+            savedGameStore: savedStore,
+            completedGameStore: completedStore
+        )
+        viewModel.continueGame()
+
+        fillEditableCells(in: viewModel)
+
+        XCTAssertTrue(viewModel.isComplete)
+        XCTAssertEqual(viewModel.completedGames.count, 1)
+        XCTAssertEqual(viewModel.completedGames[0].puzzle.current, puzzle.solution)
+
+        viewModel.showHome()
+        XCTAssertTrue(viewModel.isComplete)
+        XCTAssertFalse(viewModel.canContinueSavedGame)
+
+        viewModel.openCompletedGame(viewModel.completedGames[0])
+        XCTAssertTrue(viewModel.isReviewingCompletedGame)
+        XCTAssertTrue(viewModel.isComplete)
+        XCTAssertEqual(viewModel.puzzle.current, puzzle.solution)
     }
 
     func testCorruptedSavedGameIsCleared() throws {
@@ -148,14 +236,14 @@ final class GameViewModelTests: XCTestCase {
         XCTAssertNotEqual(viewModel.puzzle.id, completePuzzle.id)
     }
 
-    private func makeViewModel() -> GameViewModel {
+    private func makeViewModel(puzzle: SudokuPuzzle? = nil) -> GameViewModel {
         let settingsDefaults = UserDefaults(suiteName: UUID().uuidString)!
         let settingsStore = SettingsStore(defaults: settingsDefaults)
         let savedURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathComponent("CurrentGame.json")
         let savedStore = SavedGameStore(fileURL: savedURL)
-        savedStore.save(samplePuzzle())
+        savedStore.save(puzzle ?? samplePuzzle())
         return GameViewModel(settingsStore: settingsStore, savedGameStore: savedStore)
     }
 
@@ -192,5 +280,17 @@ final class GameViewModelTests: XCTestCase {
         }
         XCTFail("Expected editable position")
         return SudokuPosition(row: 0, column: 0)
+    }
+
+    private func fillEditableCells(in viewModel: GameViewModel) {
+        for row in 0..<9 {
+            for column in 0..<9 {
+                let position = SudokuPosition(row: row, column: column)
+                if !viewModel.puzzle.isGiven(position) {
+                    viewModel.select(position)
+                    viewModel.enter(viewModel.puzzle.solution[row][column])
+                }
+            }
+        }
     }
 }

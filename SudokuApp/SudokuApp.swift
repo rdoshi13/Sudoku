@@ -8,8 +8,9 @@ struct SudokuApp: App {
         WindowGroup {
             GameView()
                 .environmentObject(gameViewModel)
-                .frame(minWidth: 900, minHeight: 640)
+                .frame(minWidth: 1080, minHeight: 800)
         }
+        .defaultSize(width: 1240, height: 900)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
